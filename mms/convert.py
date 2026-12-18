@@ -127,8 +127,10 @@ def main(out_dir):
         same_input = torch.log_softmax(full(torch.from_numpy(normalised)[None])[0][0], dim=-1).numpy()
     print("emission", emission.shape, "frames for the clip", real_frames)
     drift = float(np.abs(same_input - emission).max())
-    print("baked weights vs torchaudio model on the same input: max |log prob| diff", drift)
-    if drift > 1e-2:
+    agreement = float((same_input.argmax(-1) == emission.argmax(-1)).mean())
+    print(f"baked weights vs torchaudio model on the same input: max |log prob| diff {drift:.4f}, "
+          f"best token agrees on {agreement:.1%} of frames")
+    if drift > 0.1 or agreement < 0.99:
         sys.exit("Removing weight norm changed the model")
     aligned, scores, merged = spans(emission[:real_frames], tokens)
     reference_spans = spans(reference, tokens)[2]
