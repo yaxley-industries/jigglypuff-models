@@ -1,0 +1,37 @@
+name: Convert MMS aligner
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (must not exist yet)
+        required: true
+        default: mms-v1
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.0 torchaudio==2.7.0
+          pip install coremltools==9.0 soundfile
+      - name: Convert
+        run: python mms/convert.py out
+      - name: Checksums
+        run: cd out && sha256sum * | tee SHA256SUMS && ls -l
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release create "$TAG" out/* --title "MMS forced aligner Core ML ($TAG)" \
+            --notes "Meta MMS forced aligner (torchaudio MMS_FA, CC-BY-NC-4.0) converted to Core ML by mms/convert.py at ${GITHUB_SHA}: MMS.* fp16, MMS8.* 8-bit weights. Input [1,320000] normalised 16 kHz audio, output [1,999,28] log probabilities. Checksums in SHA256SUMS."
