@@ -12,7 +12,6 @@ Outputs (flat names; each package rebuilds as X.mlpackage/Manifest.json, .../Dat
   dictionary.json, golden.json, golden_*.f32   reference data for the app's normaliser and aligner
 """
 
-import copy
 import json
 import os
 import shutil
@@ -46,15 +45,21 @@ class Aligner(torch.nn.Module):
 
 
 def remove_weight_norms(module):
-    for m in module.modules():
-        try:
-            torch.nn.utils.parametrize.remove_parametrizations(m, "weight")
-        except Exception:
-            pass
-        try:
+    """Bakes weight-normalised weights (the positional convolution) into plain ones for tracing."""
+    for m in list(module.modules()):
+        if torch.nn.utils.parametrize.is_parametrized(m, "weight"):
+            torch.nn.utils.parametrize.remove_parametrizations(m, "weight", leave_parametrized=True)
+        elif hasattr(m, "weight_g") and hasattr(m, "weight_v"):
             torch.nn.utils.remove_weight_norm(m)
-        except Exception:
-            pass
+    for m in module.modules():
+        if isinstance(m, (torch.nn.Conv1d, torch.nn.Linear)) and not isinstance(getattr(m, "weight", None), torch.Tensor):
+            sys.exit(f"Weight missing after removing weight norm: {m}")
+
+
+def fresh_aligner():
+    model = Aligner(MMS_FA.get_model(with_star=False).model).eval()
+    remove_weight_norms(model)
+    return model
 
 
 def normalise(x):
@@ -62,9 +67,9 @@ def normalise(x):
     return ((x - x.mean()) / np.sqrt(x.var() + 1e-5)).astype(np.float32)
 
 
-def quantise_like_coreml(model):
+def quantise_like_coreml():
     """Per-output-channel symmetric int8 weights (dequantised), to estimate the 8-bit package's accuracy."""
-    quantised = copy.deepcopy(model)
+    quantised = fresh_aligner()
     with torch.no_grad():
         for m in quantised.modules():
             if isinstance(m, (torch.nn.Linear, torch.nn.Conv1d)) and m.weight.numel() >= 2048:
@@ -101,8 +106,7 @@ def save_package(mlmodel, out_dir, prefix):
 def main(out_dir):
     os.makedirs(out_dir, exist_ok=True)
     full = MMS_FA.get_model(with_star=False).eval()
-    model = Aligner(copy.deepcopy(full.model)).eval()
-    remove_weight_norms(model)
+    model = fresh_aligner()
     dictionary = MMS_FA.get_dict(star=None)
     json.dump(dictionary, open(os.path.join(out_dir, "dictionary.json"), "w"), indent=1)
 
@@ -120,14 +124,19 @@ def main(out_dir):
     with torch.no_grad():
         emission = model(torch.from_numpy(normalised)[None])[0].numpy()
         reference = torch.log_softmax(full(torch.from_numpy(waveform)[None])[0][0], dim=-1).numpy()
+        same_input = torch.log_softmax(full(torch.from_numpy(normalised)[None])[0][0], dim=-1).numpy()
     print("emission", emission.shape, "frames for the clip", real_frames)
+    drift = float(np.abs(same_input - emission).max())
+    print("baked weights vs torchaudio model on the same input: max |log prob| diff", drift)
+    if drift > 1e-2:
+        sys.exit("Removing weight norm changed the model")
     aligned, scores, merged = spans(emission[:real_frames], tokens)
     reference_spans = spans(reference, tokens)[2]
     shift = max(max(abs(a[1] - b[1]), abs(a[2] - b[2])) for a, b in zip(merged, reference_spans))
     print("padded, normalised chunk vs torchaudio on the clip: max token boundary shift", shift, "frames")
 
     with torch.no_grad():
-        quantised = quantise_like_coreml(model)(torch.from_numpy(normalised)[None])[0].numpy()
+        quantised = quantise_like_coreml()(torch.from_numpy(normalised)[None])[0].numpy()
     q_spans = spans(quantised[:real_frames], tokens)[2]
     q_shift = max(max(abs(a[1] - b[1]), abs(a[2] - b[2])) for a, b in zip(merged, q_spans))
     print(f"8-bit weights: max |log prob| diff {np.abs(quantised - emission)[:real_frames].max():.4f}, "
