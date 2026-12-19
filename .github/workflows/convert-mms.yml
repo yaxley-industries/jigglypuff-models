@@ -6,7 +6,7 @@ on:
       tag:
         description: Release tag to publish (must not exist yet)
         required: true
-        default: mms-v1
+        default: mms-v2
 
 permissions:
   contents: write
@@ -34,4 +34,4 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           gh release create "$TAG" out/* --title "MMS forced aligner Core ML ($TAG)" \
-            --notes "Meta MMS forced aligner (torchaudio MMS_FA, CC-BY-NC-4.0) converted to Core ML by mms/convert.py at ${GITHUB_SHA}: MMS.* fp16, MMS8.* 8-bit weights. Input [1,320000] normalised 16 kHz audio, output [1,999,28] log probabilities. Checksums in SHA256SUMS."
+            --notes "Meta MMS forced aligner (torchaudio MMS_FA, CC-BY-NC-4.0) converted to Core ML by mms/convert.py at ${GITHUB_SHA}: MMS.* fp16, MMS8.* 8-bit weights. Input [1,80000] (5 s) normalised 16 kHz audio, output [1,249,28] log probabilities. Checksums in SHA256SUMS."

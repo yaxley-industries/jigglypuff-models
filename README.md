@@ -21,9 +21,11 @@ a Core ML package (fp16). Run the **Convert RMVPE** workflow to publish a releas
 `mms/convert.py` converts Meta's MMS forced aligner (torchaudio `MMS_FA`, wav2vec2, 1130 languages) to Core ML:
 `MMS.*` (fp16) and `MMS8.*` (8-bit weights, linear symmetric per channel). Run the **Convert MMS aligner** workflow.
 
-- Input `audio` `[1, 320000]`: 20 s of 16 kHz mono audio, normalised to zero mean and unit variance over the chunk
-  (torchaudio does this with `layer_norm`; the app does it in double precision to avoid fp16 overflow).
-- Output `emission` `[1, 999, 28]`: log probabilities per 20 ms frame over `dictionary.json` (blank = 0, romanised
+- Input `audio` `[1, 80000]`: 5 s of 16 kHz mono audio, normalised to zero mean and unit variance over the chunk
+  (torchaudio does this with `layer_norm`; the app does it in double precision to avoid fp16 overflow). Release
+  `mms-v1` took 20 s windows (`[1, 320000]` → `[1, 999, 28]`), which aborted in Metal's graph compiler on an iPhone
+  GPU; run the model on the Neural Engine and CPU (`.cpuAndNeuralEngine`), not the GPU.
+- Output `emission` `[1, 249, 28]`: log probabilities per 20 ms frame over `dictionary.json` (blank = 0, romanised
   `a`-`z` and `'`). Align a known, romanised transcript with CTC forced alignment
   (`torchaudio.functional.forced_align`).
 - `golden_*.f32` / `golden.json`: torchaudio's speech sample with its transcript: normalised input, emissions and

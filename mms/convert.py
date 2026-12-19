@@ -2,7 +2,7 @@
 
 Usage: python mms/convert.py OUT_DIR
 
-The model takes 20 s of 16 kHz mono audio that the app has already normalised (zero mean, unit variance over the
+The model takes 5 s of 16 kHz mono audio that the app has already normalised (zero mean, unit variance over the
 chunk, as torchaudio's layer_norm does; done in the app to avoid fp16 overflow) and returns per-frame log
 probabilities (20 ms frames) over the romanised character dictionary (blank = 0).
 
@@ -24,7 +24,8 @@ import torchaudio
 from torchaudio.pipelines import MMS_FA
 
 SAMPLE_RATE = 16000
-CHUNK_SAMPLES = 20 * SAMPLE_RATE
+# 5 s: short enough for the iPhone's Neural Engine (on the GPU, 20 s windows aborted in Metal's graph compiler).
+CHUNK_SAMPLES = 5 * SAMPLE_RATE
 TRANSCRIPT = "i had that curiosity beside me at this moment"
 
 
@@ -164,8 +165,8 @@ def main(out_dir):
         minimum_deployment_target=ct.target.iOS17,
     )
     mlmodel.short_description = (
-        "MMS forced aligner (wav2vec2, 1130 languages). Input: 20 s of 16 kHz mono audio normalised to zero mean and "
-        "unit variance. Output: [1, 999, 28] log probabilities per 20 ms frame over dictionary.json (blank = 0).")
+        "MMS forced aligner (wav2vec2, 1130 languages). Input: 5 s of 16 kHz mono audio normalised to zero mean and "
+        "unit variance. Output: [1, 249, 28] log probabilities per 20 ms frame over dictionary.json (blank = 0).")
     mlmodel.license = "CC-BY-NC-4.0 (Meta MMS)"
     save_package(mlmodel, out_dir, "MMS")
     config = ct.optimize.coreml.OptimizationConfig(
